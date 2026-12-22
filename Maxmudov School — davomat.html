@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="uz"><head><meta charset="utf-8">
+<title>Maxmudov School — davomat</title>
+<meta name="claude:search" content="Davomat (attendance) jurnali, o‘zbek tilida. Ingliz tili va Matematika guruhlari, oylik jurnal va kunlik ro‘yxat, to‘lov belgilari, CSV yuklab olish. A class register for a teacher.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef3f8;--c:#fff;--t:#14243d;--m:#5d6c84;--l:#c9d7e8;--p:#1d4fbf;--g:#137a47;--r:#c22f3d;--y:#946200;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101722;--c:#18212f;--t:#e7eefa;--m:#96a6c0;--l:#2c3a50;--p:#80a6ff;--g:#4ccb8a;--r:#ff7a86;--y:#f0bd4f}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101722;--c:#18212f;--t:#e7eefa;--m:#96a6c0;--l:#2c3a50;--p:#80a6ff;--g:#4ccb8a;--r:#ff7a86;--y:#f0bd4f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:15px/1.4 "Golos Text",system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:16px}
+h1{margin:0;font-size:28px;font-weight:800;color:var(--p)}header{border-bottom:3px double var(--r);padding-bottom:8px;margin-bottom:12px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+button,input,select{font:inherit;color:var(--t);background:var(--c);border:1px solid var(--l);border-radius:6px;padding:7px 10px;min-width:0}
+button{cursor:pointer}.on{background:var(--p);border-color:var(--p);color:var(--c);font-weight:600}
+.st{background:var(--c);border-bottom:1px solid var(--l);padding:8px}.st b{flex:1;min-width:130px;overflow-wrap:anywhere}
+.p{color:var(--g);font-weight:800}.a{color:var(--r);font-weight:800}.e{color:var(--y);font-weight:800}
+.sc{overflow-x:auto;background:var(--c)}table{border-collapse:collapse;font-size:13px}
+th,td{border:1px solid var(--l);padding:3px 5px;text-align:center;white-space:nowrap}
+td:first-child,th:first-child{position:sticky;left:0;background:var(--c);text-align:left}
+td button{border:0;padding:2px;width:26px;background:none}
+small,.m{color:var(--m)}
+</style></head><body><main>
+<header><h1>Maxmudov School</h1><div class="m">Ustoz: Maxmudov Shuhrat</div></header>
+<div class="row" id="subs"></div>
+<div class="row" id="grps"></div>
+<div class="row" id="ginfo"></div>
+<div class="row"><button data-view="month">Oylik jurnal</button><button data-view="day">Kunlik ro‘yxat</button><input type="date" id="dt" aria-label="Sana"><input id="q" placeholder="Ism yoki telefon" style="flex:1"></div>
+<div class="row"><input id="nm" placeholder="Yangi o‘quvchi ismi" style="flex:2" maxlength="60"><input id="ph" placeholder="Telefon" style="flex:1" maxlength="20"><button class="on" id="add">Qo‘shish</button></div>
+<div id="sum" class="row m"></div>
+<div id="main"></div>
+<div class="row"><button id="csv" hidden>CSV yuklab olish</button></div>
+<p id="msg" class="m" role="status"></p>
+</main>
+<script>
+const SUB={english:"Ingliz tili",math:"Matematika"},MK={p:"K",a:"Y",e:"S"},NEXT={"":"p",p:"a",a:"e",e:""};
+let S=[],G={},sub="english",grp=1,view="month",db=null,dl=null,armed="",ready=false;
+const $=i=>document.getElementById(i),pad=n=>String(n).padStart(2,"0");
+const n0=new Date();let date=`${n0.getFullYear()}-${pad(n0.getMonth()+1)}-${pad(n0.getDate())}`;
+const esc=t=>String(t??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const say=t=>$("msg").textContent=t;
+const fail=()=>say("Saqlanmadi. Internetni yoki tahrirlash ruxsatini tekshiring.");
+function local(){try{localStorage.setItem("mschool",JSON.stringify({S,G}))}catch(e){}}
+function put(col,id,o){if(db)db.doc(col+"/"+id).set(o).catch(fail);else local()}
+function drop(id){S=S.filter(s=>s.id!==id);if(db)db.doc("students/"+id).delete().catch(fail);else local()}
+function groups(k){const nums=new Set([1,2,3,4]);Object.values(G).forEach(g=>g.subject===k&&nums.add(g.num));
+ return [...nums].sort((a,b)=>a-b).map(num=>({subject:k,num,name:num+"-guruh",time:"",...G[k+"-"+num]})).filter(g=>!g.hidden)}
+const all=()=>S.filter(s=>s.subject===sub&&s.group===grp).sort((a,b)=>a.name.localeCompare(b.name));
+const shown=()=>{const q=$("q").value.trim().toLowerCase();return all().filter(s=>(s.name+" "+(s.phone||"")).toLowerCase().includes(q))};
+const days=()=>{const [y,m]=date.split("-").map(Number);return Array.from({length:new Date(y,m,0).getDate()},(_,i)=>date.slice(0,8)+pad(i+1))};
+function total(s){const c={p:0,a:0,e:0};days().forEach(d=>{const v=(s.att||{})[d];if(v)c[v]++});const n=c.p+c.a+c.e;c.pc=n?Math.round(c.p/n*100)+"%":"—";return c}
+const btn=(attr,label,cls="")=>`<button ${attr} class="${cls}">${label}</button>`;
+function render(){
+ const gs=groups(sub);if(!gs.some(g=>g.num===grp))grp=gs[0]?.num||0;
+ const g=gs.find(x=>x.num===grp),L=shown(),mon=date.slice(0,7);
+ $("subs").innerHTML=Object.entries(SUB).map(([k,v])=>btn(`data-sub="${k}"`,v,k===sub?"on":"")).join("");
+ $("grps").innerHTML=gs.map(x=>btn(`data-grp="${x.num}"`,esc(x.name),x.num===grp?"on":"")).join("")+btn('id="newg"',"+ Yangi guruh");
+ $("ginfo").innerHTML=g?`<input id="gname" aria-label="Guruh nomi" value="${esc(g.name)}"><input id="gtime" placeholder="Du-Cho-Ju, 14:00" value="${esc(g.time)}">`+btn('id="delg"',armed==="g"?"O‘chirilsinmi?":"Guruhni o‘chirish"):"";
+ document.querySelectorAll("[data-view]").forEach(b=>b.className=b.dataset.view===view?"on":"");
+ const c={p:0,a:0,e:0};all().forEach(s=>{const v=(s.att||{})[date];if(v)c[v]++});
+ $("sum").textContent=`Jami ${all().length} o‘quvchi. ${date}: keldi ${c.p}, kelmadi ${c.a}, sababli ${c.e}`;
+ if(!L.length){$("main").innerHTML=`<p class="m">${ready?"O‘quvchi topilmadi. Yuqoridan qo‘shing.":"Yuklanmoqda…"}</p>`;return}
+ if(view==="month"){
+  $("main").innerHTML=`<div class="sc"><table><tr><th>O‘quvchi (${mon})</th>${days().map(d=>`<th>${+d.slice(8)}</th>`).join("")}<th>K</th><th>Y</th><th>S</th><th>%</th></tr>`+
+  L.map(s=>{const t=total(s);return `<tr><td>${esc(s.name)}</td>${days().map(d=>{const v=(s.att||{})[d]||"";return `<td><button data-id="${s.id}" data-day="${d}" class="${v}" aria-label="${d}">${MK[v]||"·"}</button></td>`}).join("")}<td class="p">${t.p}</td><td class="a">${t.a}</td><td class="e">${t.e}</td><td>${t.pc}</td></tr>`}).join("")+"</table></div>";
+ }else{
+  $("main").innerHTML=L.map(s=>{const v=(s.att||{})[date]||"",i=`data-id="${s.id}"`,paid=(s.paid||{})[mon];
+  return `<div class="st"><div class="row"><b>${esc(s.name)} <small>${esc(s.phone)}</small></b>`+
+  [["p","Keldi"],["a","Kelmadi"],["e","Sababli"]].map(([k,l])=>btn(`${i} data-set="${k}"`,l,v===k?"on":"")).join("")+
+  btn(`${i} data-pay="1"`,paid?"To‘lagan":"Qarzdor",paid?"p":"a")+(v==="a"?btn(`${i} data-tell="1"`,"Xabarni nusxalash"):"")+
+  `</div><div class="row"><input ${i} data-note="1" placeholder="Izoh" style="flex:1" value="${esc((s.note||{})[date])}">
+  <select ${i} data-move="1" aria-label="Boshqa guruhga ko‘chirish">${gs.map(x=>`<option value="${x.num}" ${x.num===grp?"selected":""}>${esc(x.name)}</option>`).join("")}</select>`+
+  btn(`${i} data-del="1"`,armed===s.id?"O‘chirilsinmi?":"O‘chirish")+
+  `</div><small>To‘lov qilingan oylar: ${Object.keys(s.paid||{}).filter(k=>s.paid[k]).sort().join(", ")||"yo‘q"}</small></div>`}).join("");
+ }
+}
+document.addEventListener("click",e=>{
+ const t=e.target.closest("button");if(!t)return;const d=t.dataset,s=S.find(x=>x.id===d.id),was=armed;armed="";say("");
+ if(d.sub){sub=d.sub;grp=1}
+ else if(d.grp)grp=+d.grp;
+ else if(d.view)view=d.view;
+ else if(t.id==="newg"){const num=Math.max(4,...Object.values(G).filter(g=>g.subject===sub).map(g=>g.num))+1,o={subject:sub,num,name:num+"-guruh",time:""};G[sub+"-"+num]=o;grp=num;put("groups",sub+"-"+num,o)}
+ else if(t.id==="delg"){
+  if(all().length)say("Avval o‘quvchilarni ko‘chiring yoki o‘chiring.");
+  else if(was!=="g")armed="g";
+  else{const o={subject:sub,num:grp,hidden:true};G[sub+"-"+grp]=o;put("groups",sub+"-"+grp,o)}}
+ else if(t.id==="add"){const name=$("nm").value.trim();if(!name||!grp||!ready)return;
+  const o={id:"s"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name,phone:$("ph").value.trim(),subject:sub,group:grp,att:{}};S.push(o);put("students",o.id,o);$("nm").value=$("ph").value=""}
+ else if(t.id==="csv"){
+  const q=v=>{v=String(v??"");if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+  const rows=[["Ism","Telefon",...days().map(x=>+x.slice(8)),"K","Y","S","%","To‘lov"],...shown().map(s=>{const c=total(s);return[s.name,s.phone,...days().map(x=>MK[(s.att||{})[x]]||""),c.p,c.a,c.e,c.pc,(s.paid||{})[date.slice(0,7)]?"To‘lagan":"Qarzdor"]})];
+  dl.save({filename:`davomat-${sub}-${grp}-${date.slice(0,7)}.csv`,data:"\ufeff"+rows.map(r=>r.map(q).join(",")).join("\n")}).catch(()=>say("Fayl yuklanmadi."))}
+ else if(s){
+  if(d.day||d.set){const k=d.day||date,cur=(s.att||{})[k]||"",v=d.day?NEXT[cur]:(cur===d.set?"":d.set);s.att={...s.att};if(v)s.att[k]=v;else delete s.att[k];put("students",s.id,s)}
+  else if(d.pay){const m=date.slice(0,7);s.paid={...s.paid,[m]:!(s.paid||{})[m]};put("students",s.id,s)}
+  else if(d.del){if(was===s.id)drop(s.id);else armed=s.id}
+  else if(d.tell){const x=`Assalomu alaykum! Farzandingiz ${s.name} ${date} kuni ${SUB[sub]} darsiga kelmadi. Maxmudov School`;
+   navigator.clipboard.writeText(x).then(()=>say("Nusxalandi. Telegram yoki SMS’ga qo‘ying.")).catch(()=>say(x))}}
+ render()});
+document.addEventListener("change",e=>{
+ const t=e.target,s=S.find(x=>x.id===t.dataset.id);
+ if(t.id==="dt"){if(t.value)date=t.value}
+ else if(t.id==="gname"||t.id==="gtime"){const g=groups(sub).find(x=>x.num===grp);g[t.id==="gname"?"name":"time"]=t.value.trim()||(t.id==="gname"?g.name:"");G[sub+"-"+grp]=g;put("groups",sub+"-"+grp,g)}
+ else if(s&&t.dataset.note){s.note={...s.note,[date]:t.value};put("students",s.id,s);return}
+ else if(s&&t.dataset.move){s.group=+t.value;put("students",s.id,s)}
+ else return;
+ setTimeout(render)});
+$("q").oninput=render;
+$("nm").onkeydown=e=>{if(e.key==="Enter")$("add").click()};
+$("dt").value=date;
+const refresh=()=>{const a=document.activeElement;if(!(a&&a.matches("#main input,#ginfo input")))render()};
+document.addEventListener("focusout",()=>setTimeout(refresh,200));
+render();
+(async()=>{
+ const use=n=>window.claude?.use?claude.use(n).catch(()=>null):Promise.resolve(null);
+ use("downloads").then(x=>{dl=x;$("csv").hidden=!x});
+ db=await use("db");
+ if(!db){try{const o=JSON.parse(localStorage.getItem("mschool"));if(o){S=o.S;G=o.G}}catch(e){}ready=true;say("Umumiy bazaga ulanmadi: ma’lumot faqat shu brauzerda saqlanadi.");render();return}
+ db.collection("students").onSnapshot(q=>{S=q.docs.map(x=>({...x.data(),id:x.id}));ready=true;refresh()},()=>say("Bazani o‘qib bo‘lmadi. Sahifani yangilang."));
+ db.collection("groups").onSnapshot(q=>{G={};q.docs.forEach(x=>G[x.id]={...x.data()});refresh()},()=>{});
+})();
+</script></body></html>
